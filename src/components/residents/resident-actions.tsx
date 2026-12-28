@@ -1,6 +1,7 @@
 "use client";
 
-import { Pencil, ArrowLeftRight, LogOut } from "lucide-react";
+import { useState } from "react";
+import { Pencil, ArrowLeftRight, LogOut, CalendarClock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -14,6 +15,7 @@ import { EditResidentForm } from "@/components/residents/edit-resident-form";
 import { TransferForm } from "@/components/residents/transfer-form";
 import { CheckoutForm } from "@/components/residents/checkout-form";
 import type { FloorOption } from "@/components/residents/check-in-form";
+import { NoticeForm } from "@/components/residents/notice-form";
 
 export function ResidentActions({
   resident,
@@ -29,12 +31,14 @@ export function ResidentActions({
     monthlyMess: number;
     notes: string | null;
     status: "ACTIVE" | "LEFT";
+    expectedLeavingDate: string | null;
     currentSeat: { id: string; name: string; roomName: string; floorName: string } | null;
   };
   floors: FloorOption[];
   securityHeld: number;
   today: string;
 }) {
+  const [noticeOpen, setNoticeOpen] = useState(false);
   return (
     <>
       <Dialog>
@@ -54,6 +58,19 @@ export function ResidentActions({
 
       {resident.status === "ACTIVE" && (
         <>
+          <Dialog open={noticeOpen} onOpenChange={setNoticeOpen}>
+            <DialogTrigger asChild>
+              <Button variant="outline" size="sm"><CalendarClock />{resident.expectedLeavingDate ? "Edit notice" : "Mark notice"}</Button>
+            </DialogTrigger>
+            <DialogContent className="sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle>Resident notice</DialogTitle>
+                <DialogDescription>Record the planned departure without checking the resident out.</DialogDescription>
+              </DialogHeader>
+              <NoticeForm residentId={resident.id} expectedLeavingDate={resident.expectedLeavingDate}
+                today={today} onSaved={() => setNoticeOpen(false)} />
+            </DialogContent>
+          </Dialog>
           <Dialog>
             <DialogTrigger asChild>
               <Button variant="outline" size="sm">

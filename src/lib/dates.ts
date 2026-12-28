@@ -96,7 +96,9 @@ export function isValidPeriod(s: string): boolean {
 }
 
 export function isValidDateString(s: string): boolean {
-  return /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(parseDate(s).getTime());
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const date = parseDate(s);
+  return !Number.isNaN(date.getTime()) && toDateString(date) === s;
 }
 
 /** Today's date as a "YYYY-MM-DD" string (Pakistan time). */

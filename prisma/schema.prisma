@@ -167,7 +167,7 @@ model Resident {
   name        String
   phone       String?
   joiningDate DateTime       @db.Date
-  leavingDate DateTime?      @db.Date
+  leavingDate DateTime?      @db.Date // ACTIVE: expected departure (on notice); LEFT: actual checkout date
   status      ResidentStatus @default(ACTIVE)
   monthlyRent Int            @default(0) // current monthly rent rate used to generate future charges
   monthlyMess Int            @default(0) // current monthly mess rate (0 = not using mess)

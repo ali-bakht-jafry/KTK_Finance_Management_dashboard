@@ -57,10 +57,12 @@ export function CheckoutForm({
             <Input
               id="co-date"
               type="date"
+              max={today}
               value={leavingDate}
               onChange={(e) => setLeavingDate(e.target.value)}
               required
             />
+            <p className="text-xs text-muted-foreground">For a future departure, use Mark notice instead. Complete checkout only when the resident has left.</p>
           </div>
 
           <div className="rounded-md border bg-muted/40 p-3 text-sm">

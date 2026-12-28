@@ -8,6 +8,7 @@ import { PERMISSIONS } from "@/lib/permissions";
 import { writeAudit } from "@/lib/audit";
 import { parseMoney } from "@/lib/validation";
 import type { ActionState } from "@/lib/validation";
+import { isValidDateString, todayString, toDateString } from "@/lib/dates";
 
 // Thrown inside a transaction when an atomic seat-claim finds the seat was
 // just taken by a concurrent request.
@@ -48,6 +49,9 @@ export async function checkInResident(input: unknown): Promise<ActionState> {
   }
   const d = parsed.data;
 
+  if (d.securityDeposit !== null && (d.securityDeposit < 0 || d.securityDeposit > 2_147_483_647)) {
+    return { ok: false, message: "Enter a valid non-negative security deposit." };
+  }
   const seat = await prisma.seat.findUnique({
     where: { id: d.seatId },
     include: { room: { include: { floor: true } }, currentResident: true },
@@ -301,12 +305,55 @@ export async function transferResident(input: unknown): Promise<ActionState> {
 }
 
 // ---------------------------------------------------------------------------
-// Checkout — release seat, close assignment, record security deductions/refund
+// Notice keeps the resident ACTIVE and their bed occupied. The existing
+// leavingDate holds the expected departure until an actual checkout replaces it.
 // ---------------------------------------------------------------------------
+
+export async function setResidentNotice(input: unknown): Promise<ActionState> {
+  const user = await getAuthorized(PERMISSIONS.manageResidents);
+  if (!user) return { ok: false, message: "You don't have permission to do this." };
+  const parsed = z.object({
+    residentId: z.string().min(1),
+    leavingDate: z.string().refine(isValidDateString, "Enter a valid expected leaving date").nullable(),
+  }).safeParse(input);
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Invalid input." };
+  const { residentId, leavingDate } = parsed.data;
+  if (leavingDate && leavingDate < todayString()) {
+    return { ok: false, message: "Expected leaving date cannot be in the past." };
+  }
+  const resident = await prisma.resident.findUnique({ where: { id: residentId } });
+  if (!resident || resident.status !== "ACTIVE") {
+    return { ok: false, message: "Only an active resident can be marked on notice." };
+  }
+  if (leavingDate && leavingDate < toDateString(resident.joiningDate)) {
+    return { ok: false, message: "Expected leaving date cannot be before joining." };
+  }
+  const updated = await prisma.$transaction(async (tx) => {
+    const result = await tx.resident.updateMany({
+      where: { id: residentId, status: "ACTIVE" },
+      data: { leavingDate: leavingDate ? new Date(`${leavingDate}T00:00:00.000Z`) : null },
+    });
+    if (!result.count) return false;
+    await tx.auditLog.create({ data: {
+      userId: user.id,
+      action: leavingDate ? "resident.notice_marked" : "resident.notice_cancelled",
+      entity: "Resident", entityId: residentId,
+      after: { expectedLeavingDate: leavingDate },
+    } });
+    return true;
+  });
+  if (!updated) return { ok: false, message: "Resident has already checked out. Refresh and try again." };
+  revalidatePath(`/residents/${residentId}`);
+  revalidatePath("/residents");
+  revalidatePath("/rooms");
+  return { ok: true, message: leavingDate ? "Notice saved. Resident remains active and their bed stays occupied." : "Notice cancelled. Resident remains active." };
+}
+
+// Checkout is an actual departure, never advance notice.
 
 const checkoutSchema = z.object({
   residentId: z.string().min(1),
-  leavingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid leaving date"),
+  leavingDate: z.string().refine(isValidDateString, "Enter a valid leaving date"),
   securityDeduction: z
     .union([z.string(), z.number()])
     .transform((v) => parseMoney(v))
@@ -326,6 +373,9 @@ export async function checkoutResident(input: unknown): Promise<ActionState> {
     return { ok: false, message: parsed.error.issues[0]?.message ?? "Invalid input." };
   }
   const d = parsed.data;
+  if (d.leavingDate > todayString()) {
+    return { ok: false, message: "Checkout cannot be future-dated. Use Mark notice to record an expected leaving date while keeping the bed occupied." };
+  }
   const leavingDate = new Date(`${d.leavingDate}T00:00:00.000Z`);
 
   const resident = await prisma.resident.findUnique({
@@ -334,6 +384,17 @@ export async function checkoutResident(input: unknown): Promise<ActionState> {
   });
   if (!resident) return { ok: false, message: "Resident not found." };
   if (resident.status !== "ACTIVE") return { ok: false, message: "This resident has already checked out." };
+  if (d.leavingDate < toDateString(resident.joiningDate)) {
+    return { ok: false, message: "Leaving date cannot be before the joining date." };
+  }
+  if (resident.currentSeat) {
+    const assignment = await prisma.seatAssignment.findFirst({
+      where: { residentId: resident.id, endDate: null }, orderBy: { startDate: "desc" },
+    });
+    if (assignment && d.leavingDate < toDateString(assignment.startDate)) {
+      return { ok: false, message: "Leaving date cannot be before the current bed assignment." };
+    }
+  }
 
   const deduction = d.securityDeduction ?? 0;
   const refund = d.securityRefund ?? 0;
@@ -359,7 +420,12 @@ export async function checkoutResident(input: unknown): Promise<ActionState> {
     };
   }
 
-  await prisma.$transaction(async (tx) => {
+  const completed = await prisma.$transaction(async (tx) => {
+    const claim = await tx.resident.updateMany({
+      where: { id: resident.id, status: "ACTIVE" },
+      data: { status: "LEFT", leavingDate },
+    });
+    if (!claim.count) return false;
     await tx.seatAssignment.updateMany({
       where: { residentId: resident.id, endDate: null },
       data: { endDate: leavingDate },
@@ -370,10 +436,6 @@ export async function checkoutResident(input: unknown): Promise<ActionState> {
         data: { currentResidentId: null },
       });
     }
-    await tx.resident.update({
-      where: { id: resident.id },
-      data: { status: "LEFT", leavingDate },
-    });
     if (deduction > 0) {
       await tx.securityTransaction.create({
         data: {
@@ -398,7 +460,9 @@ export async function checkoutResident(input: unknown): Promise<ActionState> {
         },
       });
     }
+    return true;
   });
+  if (!completed) return { ok: false, message: "This resident has already checked out." };
 
   await writeAudit({
     user,

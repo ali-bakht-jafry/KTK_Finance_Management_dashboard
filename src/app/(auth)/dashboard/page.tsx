@@ -18,6 +18,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { HiddenAmount } from "@/components/finance/hidden-amount";
 
 export default async function DashboardPage() {
   const user = await requireUser();
@@ -53,7 +54,7 @@ export default async function DashboardPage() {
         <StatCard label="Residents" value={activeResidents} icon={Users} />
         <StatCard label="Rooms" value={occupancy.totalRooms} icon={DoorOpen} />
         <StatCard label="Occupied Seats" value={occupancy.occupiedSeats} icon={Building2} />
-        <StatCard label="Collection" value={formatPKR(finance.rentReceived + finance.messReceived)} icon={Wallet} tone="positive" />
+        <StatCard label="Collection" value={<HiddenAmount value={formatPKR(finance.rentReceived + finance.messReceived)} label="Collection" />} icon={Wallet} tone="positive" />
       </div>
 
       <Card className="mt-6">

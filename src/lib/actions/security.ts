@@ -8,6 +8,59 @@ import { PERMISSIONS } from "@/lib/permissions";
 import { writeAudit } from "@/lib/audit";
 import { parseMoney } from "@/lib/validation";
 import type { ActionState } from "@/lib/validation";
+import { isValidDateString, todayString } from "@/lib/dates";
+
+// A stable request ID makes a retry of the same received deposit safe. The
+// security transaction and its audit entry commit together using existing tables.
+export async function addResidentSecurityDeposit(input: unknown): Promise<ActionState> {
+  const user = await getAuthorized(PERMISSIONS.manageFinance)
+    ?? await getAuthorized(PERMISSIONS.manageResidents);
+  if (!user) return { ok: false, message: "You don't have permission to do this." };
+  const parsed = z.object({
+    requestId: z.string().uuid(),
+    residentId: z.string().min(1),
+    amount: z.union([z.string(), z.number()]).transform(parseMoney)
+      .refine((n): n is number => n !== null && Number.isInteger(n) && n > 0 && n <= 2_147_483_647,
+        "Enter a positive security amount within the supported range."),
+    date: z.string().refine(isValidDateString, "Enter a valid received date"),
+    notes: z.string().trim().max(1000).optional().nullable(),
+  }).safeParse(input);
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Invalid input." };
+  const d = parsed.data;
+  if (d.date > todayString()) return { ok: false, message: "Security received date cannot be in the future." };
+  const id = `security-deposit-${d.requestId}`;
+  const data = {
+    id, residentId: d.residentId, type: "DEPOSIT" as const, amount: d.amount,
+    date: new Date(`${d.date}T00:00:00.000Z`), notes: d.notes || null, createdById: user.id,
+  };
+  const matches = (existing: { residentId: string; type: string; amount: number; date: Date; notes: string | null; createdById: string }) =>
+    existing.residentId === data.residentId && existing.type === data.type && existing.amount === data.amount
+    && existing.date.getTime() === data.date.getTime() && existing.notes === data.notes && existing.createdById === user.id;
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const existing = await tx.securityTransaction.findUnique({ where: { id } });
+      if (existing) return matches(existing);
+      const resident = await tx.resident.findUnique({ where: { id: d.residentId } });
+      if (!resident) return false;
+      await tx.securityTransaction.create({ data });
+      await tx.auditLog.create({ data: {
+        userId: user.id, action: "security.recorded", entity: "SecurityTransaction", entityId: id,
+        after: { residentId: d.residentId, type: "DEPOSIT", amount: d.amount },
+      } });
+      return true;
+    });
+    if (!result) return { ok: false, message: "Resident not found or this request was already used for a different deposit. Refresh and try again." };
+  } catch (error) {
+    if (!error || typeof error !== "object" || !("code" in error) || error.code !== "P2002") throw error;
+    const existing = await prisma.securityTransaction.findUnique({ where: { id } });
+    if (!existing || !matches(existing)) return { ok: false, message: "This request was already used for a different deposit. Refresh and try again." };
+  }
+  revalidatePath(`/residents/${d.residentId}`);
+  revalidatePath("/rooms");
+  revalidatePath("/floors");
+  revalidatePath("/dashboard");
+  return { ok: true, message: "Security deposit saved.", id };
+}
 
 const TYPES = ["DEPOSIT", "REFUND", "DEDUCTION"] as const;
 

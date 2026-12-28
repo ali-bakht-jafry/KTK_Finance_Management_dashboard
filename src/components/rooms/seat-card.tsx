@@ -27,6 +27,7 @@ export type SeatCardData = {
   residentId: string | null;
   residentName: string | null;
   monthlyRent: number | null;
+  expectedLeavingDate: string | null;
   assignmentStartDate: string | null;
   financial: { paid: number; due: number; securityHeld: number } | null;
 };
@@ -71,6 +72,9 @@ export function SeatCard({
               {seat.residentName ?? (seat.active ? "Available to book" : "Not in use")}
             </span>
           </div>
+          {occupied && seat.expectedLeavingDate && <p className="mt-2 text-xs font-medium text-amber-700">
+            On notice · Leaving {seat.expectedLeavingDate}
+          </p>}
           {occupied && seat.financial && (
             <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-muted-foreground">
               <span>Paid <strong className="text-foreground">{formatPKR(seat.financial.paid)}</strong></span>
@@ -112,6 +116,7 @@ export function SeatCard({
               <Row label="Status" value={occupied ? "Booked" : seat.active ? "Vacant" : "Off"} />
               <Row label="Booked by" value={seat.residentName ?? "Nobody yet"} />
               <Row label="Assignment date" value={seat.assignmentStartDate ?? "—"} />
+              {seat.expectedLeavingDate && <Row label="On notice · Expected leaving" value={seat.expectedLeavingDate} />}
               <Row
                 label="Monthly rent"
                 value={seat.monthlyRent != null ? formatPKR(seat.monthlyRent) : "—"}

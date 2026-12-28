@@ -36,7 +36,7 @@ export default async function RoomDetailPage({
           orderBy: { order: "asc" },
           include: {
             currentResident: {
-              select: { name: true, monthlyRent: true },
+              select: { name: true, monthlyRent: true, status: true, leavingDate: true },
             },
             assignments: { where: { endDate: null }, select: { startDate: true } },
           },
@@ -68,6 +68,8 @@ export default async function RoomDetailPage({
       residentId: s.currentResidentId,
       residentName: s.currentResident?.name ?? null,
       monthlyRent: s.currentResident?.monthlyRent ?? null,
+      expectedLeavingDate: s.currentResident?.status === "ACTIVE" && s.currentResident.leavingDate
+        ? formatDisplayDate(s.currentResident.leavingDate) : null,
       financial: fin
         ? { paid: fin.paid, due: fin.due, securityHeld: fin.securityHeld }
         : null,

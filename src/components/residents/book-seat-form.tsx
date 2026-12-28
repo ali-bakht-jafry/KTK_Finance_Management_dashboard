@@ -78,19 +78,20 @@ export function BookSeatForm({ seatId, seatName, today, defaultRent }: BookSeatF
               <Input id="book-rent" type="number" value={monthlyRent} onChange={(e) => setMonthlyRent(e.target.value)} />
             </div>
           </div>
+          <div className="space-y-2">
+            <Label htmlFor="book-security">Security received (Rs.)</Label>
+            <Input id="book-security" type="number" min="0" step="1" max="2147483647"
+              value={securityDeposit} onChange={(e) => setSecurityDeposit(e.target.value)} />
+          </div>
           <Button type="button" variant="ghost" className="w-full justify-start px-0" onClick={() => setShowOptional((value) => !value)}>
-            {showOptional ? "Hide extra details" : "Add security, first payment, or notes"}
+            {showOptional ? "Hide extra details" : "Add mess, first payment, or notes"}
           </Button>
           {showOptional && (
             <div className="space-y-4 rounded-md border p-3">
-              <div className="grid gap-4 sm:grid-cols-3">
+              <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor="book-mess">Monthly mess (Rs.)</Label>
                   <Input id="book-mess" type="number" value={monthlyMess} onChange={(e) => setMonthlyMess(e.target.value)} />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="book-security">Security received (Rs.)</Label>
-                  <Input id="book-security" type="number" value={securityDeposit} onChange={(e) => setSecurityDeposit(e.target.value)} />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="book-payment">Rent received now (Rs.)</Label>

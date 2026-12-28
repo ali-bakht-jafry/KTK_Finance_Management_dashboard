@@ -133,6 +133,9 @@ export type ResidentBalances = {
   messPaid: number;
   messDue: number;
   securityHeld: number;
+  securityReceived: number;
+  securityRefunded: number;
+  securityDeducted: number;
   totalDue: number;
 };
 
@@ -266,5 +269,8 @@ export async function getResidentBalances(residentId: string): Promise<ResidentB
     messDue,
     securityHeld,
     totalDue: Math.max(0, rentDue) + Math.max(0, messDue),
+    securityReceived: secByType.DEPOSIT ?? 0,
+    securityRefunded: secByType.REFUND ?? 0,
+    securityDeducted: secByType.DEDUCTION ?? 0,
   };
 }

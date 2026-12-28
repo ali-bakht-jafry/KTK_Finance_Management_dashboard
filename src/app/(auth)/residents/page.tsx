@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
+import { formatDisplayDate } from "@/lib/dates";
 
 export default async function ResidentsPage({
   searchParams,
@@ -26,7 +27,7 @@ export default async function ResidentsPage({
           ],
         }
       : {}),
-    ...(status === "LEFT" ? { status: "LEFT" as const } : status === "ACTIVE" ? { status: "ACTIVE" as const } : {}),
+    ...(status === "LEFT" ? { status: "LEFT" as const } : { status: "ACTIVE" as const }),
   };
 
   const residents = await prisma.resident.findMany({
@@ -117,10 +118,16 @@ export default async function ResidentsPage({
                       : "No bed assigned"}
                   </p>
                 </div>
-                <Badge variant={r.status === "ACTIVE" ? "success" : "secondary"}>
-                  {r.status === "ACTIVE" ? "Staying" : "Left"}
-                </Badge>
+                <div className="flex shrink-0 flex-col items-end gap-1">
+                  <Badge variant={r.status === "ACTIVE" ? "success" : "secondary"}>
+                    {r.status === "ACTIVE" ? "Staying" : "Left"}
+                  </Badge>
+                  {r.status === "ACTIVE" && r.leavingDate && <Badge variant="warning">On notice</Badge>}
+                </div>
               </div>
+              {r.status === "ACTIVE" && r.leavingDate && <p className="mt-2 text-xs text-muted-foreground">
+                Expected leaving: {formatDisplayDate(r.leavingDate)}
+              </p>}
               <div className="mt-4 flex items-center justify-between text-sm">
                 <span className="text-muted-foreground">{r.phone ?? "No phone added"}</span>
                 <span className="flex items-center gap-1 font-medium text-primary">

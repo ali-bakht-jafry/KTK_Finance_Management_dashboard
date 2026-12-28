@@ -7,7 +7,7 @@ import { can, PERMISSIONS } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { getResidentBalances } from "@/lib/aggregates";
 import type { ResidentBalances } from "@/lib/aggregates";
-import { formatDisplayDate, periodLabel, todayString } from "@/lib/dates";
+import { formatDisplayDate, periodLabel, todayString, toDateString } from "@/lib/dates";
 import { formatPKR } from "@/lib/format";
 import {
   PAYMENT_METHOD_LABELS,
@@ -29,6 +29,7 @@ import {
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ResidentActions } from "@/components/residents/resident-actions";
+import { SecurityDepositDialog } from "@/components/residents/security-deposit-dialog";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -122,12 +123,16 @@ export default async function ResidentPage({
             : `Left ${resident.leavingDate ? `on ${formatDisplayDate(resident.leavingDate)}` : ""}`
         }
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button asChild variant="ghost" size="sm">
               <Link href="/residents">
                 <ArrowLeft /> Back
               </Link>
             </Button>
+            {(canManage || can(user.role, PERMISSIONS.manageFinance)) && (
+              <SecurityDepositDialog residentId={resident.id} securityReceived={balances.securityReceived}
+                securityHeld={balances.securityHeld} today={todayString()} />
+            )}
             {canManage && (
               <ResidentActions
                 resident={{
@@ -138,6 +143,7 @@ export default async function ResidentPage({
                   monthlyMess: resident.monthlyMess,
                   notes: resident.notes,
                   status: resident.status,
+                  expectedLeavingDate: resident.status === "ACTIVE" && resident.leavingDate ? toDateString(resident.leavingDate) : null,
                   currentSeat,
                 }}
                 floors={floorOptions}
@@ -149,10 +155,13 @@ export default async function ResidentPage({
         }
       />
 
-      <div className="mb-4 flex items-center gap-2">
+      <div className="mb-4 flex flex-wrap items-center gap-2">
         <Badge variant={resident.status === "ACTIVE" ? "success" : "secondary"}>
           {resident.status === "ACTIVE" ? "Active" : "Left"}
         </Badge>
+        {resident.status === "ACTIVE" && resident.leavingDate && (
+          <Badge variant="warning">On notice · Expected leaving {formatDisplayDate(resident.leavingDate)}</Badge>
+        )}
         {resident.phone && <span className="text-sm text-muted-foreground">{resident.phone}</span>}
       </div>
 
@@ -214,6 +223,7 @@ async function ResidentTab({
         joined={resident.joiningDate}
         notes={resident.notes}
         securityHeld={balances.securityHeld}
+        securityReceived={balances.securityReceived}
       />
     );
   }
@@ -272,7 +282,8 @@ async function ResidentTab({
       where: { residentId: resident.id },
       orderBy: { date: "desc" },
     });
-    return <SecurityTable transactions={transactions} held={balances.securityHeld} />;
+    return <SecurityTable transactions={transactions} held={balances.securityHeld}
+      received={balances.securityReceived} refunded={balances.securityRefunded} deducted={balances.securityDeducted} />;
   }
 
   const assignments = await prisma.seatAssignment.findMany({
@@ -302,6 +313,7 @@ function OverviewTab({
   joined,
   notes,
   securityHeld,
+  securityReceived,
 }: {
   balances: {
     rentCharged: number;
@@ -317,6 +329,7 @@ function OverviewTab({
   joined: Date;
   notes: string | null;
   securityHeld: number;
+  securityReceived: number;
 }) {
   const stats = [
     { label: "Rent charged", value: formatPKR(balances.rentCharged) },
@@ -325,6 +338,8 @@ function OverviewTab({
     { label: "Mess charged", value: formatPKR(balances.messCharged) },
     { label: "Mess paid", value: formatPKR(balances.messPaid) },
     { label: "Total due", value: formatPKR(balances.totalDue) },
+    { label: "Security received", value: formatPKR(securityReceived) },
+    { label: "Refundable security", value: formatPKR(securityHeld) },
   ];
 
   return (
@@ -492,6 +507,9 @@ function PaymentsTable({
 function SecurityTable({
   transactions,
   held,
+  received,
+  refunded,
+  deducted,
 }: {
   transactions: Array<{
     id: string;
@@ -501,15 +519,23 @@ function SecurityTable({
     notes: string | null;
   }>;
   held: number;
+  received: number;
+  refunded: number;
+  deducted: number;
 }) {
   return (
     <div className="grid gap-4">
-      <Card>
-        <CardContent className="flex items-center justify-between p-5">
-          <p className="text-sm text-muted-foreground">Security currently held</p>
-          <p className="text-2xl font-semibold">{formatPKR(held)}</p>
-        </CardContent>
-      </Card>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {[
+          { label: "Security received", amount: received },
+          { label: "Security refunded", amount: refunded },
+          { label: "Security deducted", amount: deducted },
+          { label: "Refundable security", amount: held },
+        ].map((item) => <Card key={item.label}><CardContent className="p-5">
+          <p className="text-sm text-muted-foreground">{item.label}</p>
+          <p className="mt-1 text-2xl font-semibold">{formatPKR(item.amount)}</p>
+        </CardContent></Card>)}
+      </div>
       {transactions.length === 0 ? (
         <EmptyState icon={ShieldCheck} title="No security activity" description="No deposit recorded yet." />
       ) : (
